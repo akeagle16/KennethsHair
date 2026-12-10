@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Interactive 3D Haircut Studio</title>
+  <style>
+    :root {
+      --bg-dark: #121214;
+      --card-bg: #1e1e24;
+      --accent-blue: #3b82f6;
+      --text-main: #f4f4f5;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background-color: var(--bg-dark); color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+    }
+    header { padding: 14px 16px; border-bottom: 1px solid #27272a; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
+    header .status {
+      font-size: 10px; color: var(--accent-blue); background: rgba(59,130,246,0.15);
+      padding: 4px 10px; border-radius: 20px; border: 1px solid rgba(59,130,246,0.3); font-weight: 600;
+    }
+    .viewport-container {
+      flex: 1; position: relative; display: flex; justify-content: center; align-items: center;
+      overflow: hidden; cursor: grab; touch-action: none;
+    }
+    .viewport-container:active { cursor: grabbing; }
+    .sprite-viewer {
+      width: min(480px, 90vw, 52vh); aspect-ratio: 1;
+      background-color: #1e1e24; background-size: 400% 200%; /* 4 columns x 2 rows */
+      background-position: 0% 0%; background-repeat: no-repeat;
+      border-radius: 24px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.6);
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      font-size: 12px; color: var(--text-muted); padding: 24px;
+    }
+    .compass-overlay {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(24,24,27,0.85); backdrop-filter: blur(8px); padding: 6px 16px; border-radius: 20px;
+      font-size: 11px; font-weight: 600; border: 1px solid rgba(255,255,255,0.1); letter-spacing: 0.5px; pointer-events: none;
+    }
+    .top-controls {
+      display: flex; gap: 6px; justify-content: center; padding: 10px;
+      background: rgba(18,18,20,0.6); border-bottom: 1px solid #27272a; flex-wrap: wrap;
+    }
+    .btn {
+      background: var(--card-bg); border: 1px solid #3f3f46; color: var(--text-main);
+      padding: 6px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; cursor: pointer; transition: all 0.2s;
+    }
+    .btn:hover { background: #27272a; border-color: #52525b; }
+    .btn.active { background: var(--accent-blue); border-color: var(--accent-blue); color: white; }
+    .control-panel { background: #18181b; border-top: 1px solid #27272a; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .slider-container { display: flex; align-items: center; gap: 12px; }
+    .slider-label { font-size: 11px; font-weight: 600; color: var(--text-muted); width: 65px; }
+    input[type="range"] { flex: 1; height: 6px; background: #27272a; border-radius: 3px; outline: none; -webkit-appearance: none; }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-blue);
+      cursor: pointer; border: 2px solid white; box-shadow: 0 0 8px rgba(59,130,246,0.5);
+    }
+    .section-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-bottom: 6px; }
+    .haircut-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    @media (max-width: 500px) { .haircut-grid { grid-template-columns: repeat(2, 1fr); } }
+    .haircut-btn { background: var(--card-bg); border: 1px solid #27272a; border-radius: 8px; padding: 8px; text-align: left; cursor: pointer; transition: all 0.2s; }
+    .haircut-btn:hover { border-color: #3f3f46; }
+    .haircut-btn.active { border-color: var(--accent-blue); background: rgba(59,130,246,0.1); box-shadow: 0 0 0 1px var(--accent-blue); }
+    .haircut-btn .tag { font-size: 8px; text-transform: uppercase; font-weight: 700; color: var(--accent-blue); margin-bottom: 1px; }
+    .haircut-btn .name { font-size: 11px; font-weight: 600; color: var(--text-main); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>3D HAIR STUDIO &amp; TURNTABLE</h1>
+    <span class="status" id="angle-display">0° FRONT VIEW</span>
+  </header>
+
+  <div class="top-controls">
+    <button class="btn" id="btn-spin">↺ AUTO-SPIN</button>
+    <button class="btn preset active" data-i="0">0° FRONT</button>
+    <button class="btn preset" data-i="1">45° 3/4 R</button>
+    <button class="btn preset" data-i="2">90° PROFILE</button>
+    <button class="btn preset" data-i="4">180° BACK</button>
+    <button class="btn preset" data-i="6">270° PROFILE L</button>
+  </div>
+
+  <div class="viewport-container" id="viewport">
+    <div class="sprite-viewer" id="viewer"></div>
+    <div class="compass-overlay" id="compass">DRAG TO SPIN 360°</div>
+  </div>
+
+  <div class="control-panel">
+    <div class="slider-container">
+      <span class="slider-label">360° SPIN</span>
+      <input type="range" id="spin-slider" min="0" max="7" value="0">
+      <span id="deg-label" style="font-size: 11px; font-weight: 600; min-width: 30px;">0°</span>
+    </div>
+    <div>
+      <div class="section-title">SELECT HAIRCUT STYLE</div>
+      <div class="haircut-grid">
+        <button class="haircut-btn active" data-cut="original_mullet"><div class="tag">Original</div><div class="name">Long Mullet</div></button>
+        <button class="haircut-btn" data-cut="wavy_shag"><div class="tag">Medium</div><div class="name">Wavy Shag</div></button>
+        <button class="haircut-btn" data-cut="wolf_cut"><div class="tag">Medium</div><div class="name">Wolf Cut</div></button>
+        <button class="haircut-btn" data-cut="messy_curtains"><div class="tag">Medium</div><div class="name">Messy Curtain</div></button>
+        <button class="haircut-btn" data-cut="french_crop"><div class="tag">Short</div><div class="name">French Crop</div></button>
+        <button class="haircut-btn" data-cut="slicked_undercut"><div class="tag">Style</div><div class="name">Slick Undercut</div></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Each haircut = one sprite sheet in this folder, named <key>.png (or .jpg/.jpeg/.webp).
+    // Sheet layout: 4 columns x 2 rows = 8 views, 45° apart, left-to-right then top-to-bottom:
+    //   row 1: 0° front, 45°, 90° profile R, 135°
+    //   row 2: 180° back, 225°, 270° profile L, 315°
+    const EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+    const ANGLE_NAMES = ['FRONT VIEW', '3/4 RIGHT', 'PROFILE RIGHT', '3/4 BACK RIGHT', 'BACK VIEW', '3/4 BACK LEFT', 'PROFILE LEFT', '3/4 LEFT'];
+
+    const viewer = document.getElementById('viewer');
+    const viewport = document.getElementById('viewport');
+    const slider = document.getElementById('spin-slider');
+    const degLabel = document.getElementById('deg-label');
+    const angleDisplay = document.getElementById('angle-display');
+    const btnSpin = document.getElementById('btn-spin');
+
+    let angleIndex = 0;
+    let currentCut = 'original_mullet';
+    const resolved = {}; // key -> working URL or null
+
+    function findImage(key) {
+      if (key in resolved) return Promise.resolve(resolved[key]);
+      return new Promise(resolve => {
+        let n = 0;
+        const tryNext = () => {
+          if (n >= EXTENSIONS.length) { resolved[key] = null; return resolve(null); }
+          const url = key + '.' + EXTENSIONS[n++];
+          const img = new Image();
+          img.onload = () => { resolved[key] = url; resolve(url); };
+          img.onerror = tryNext;
+          img.src = url;
+        };
+        tryNext();
+      });
+    }
+
+    async function showCut(key) {
+      currentCut = key;
+      const url = await findImage(key);
+      if (key !== currentCut) return;
+      if (url) {
+        viewer.style.backgroundImage = `url("${url}")`;
+        viewer.textContent = '';
+      } else {
+        viewer.style.backgroundImage = 'none';
+        viewer.textContent = `Missing image: ${key}.png — put it in the same folder as this page.`;
+      }
+    }
+
+    function setAngleIndex(i) {
+      angleIndex = ((i % 8) + 8) % 8;
+      const col = angleIndex % 4, row = Math.floor(angleIndex / 4);
+      viewer.style.backgroundPosition = `${col * 100 / 3}% ${row * 100}%`;
+      const deg = angleIndex * 45;
+      slider.value = angleIndex;
+      degLabel.textContent = deg + '°';
+      angleDisplay.textContent = `${deg}° ${ANGLE_NAMES[angleIndex]}`;
+      document.querySelectorAll('.preset').forEach(b => b.classList.toggle('active', +b.dataset.i === angleIndex));
+    }
+
+    document.querySelectorAll('.preset').forEach(b => b.addEventListener('click', () => { stopSpin(); setAngleIndex(+b.dataset.i); }));
+    document.querySelectorAll('.haircut-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.haircut-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      showCut(b.dataset.cut);
+    }));
+    slider.addEventListener('input', () => { stopSpin(); setAngleIndex(+slider.value); });
+
+    // Drag to spin: every 40px of horizontal drag = one 45° step
+    let dragging = false, startX = 0, startIndex = 0;
+    viewport.addEventListener('pointerdown', e => { dragging = true; startX = e.clientX; startIndex = angleIndex; stopSpin(); viewport.setPointerCapture(e.pointerId); });
+    viewport.addEventListener('pointermove', e => { if (dragging) setAngleIndex(startIndex - Math.round((e.clientX - startX) / 40)); });
+    ['pointerup', 'pointercancel'].forEach(ev => viewport.addEventListener(ev, () => dragging = false));
+
+    // Arrow keys
+    document.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') { stopSpin(); setAngleIndex(angleIndex - 1); }
+      if (e.key === 'ArrowRight') { stopSpin(); setAngleIndex(angleIndex + 1); }
+    });
+
+    // Auto-spin
+    let spinTimer = null;
+    function stopSpin() { clearInterval(spinTimer); spinTimer = null; btnSpin.classList.remove('active'); }
+    btnSpin.addEventListener('click', () => {
+      if (spinTimer) return stopSpin();
+      btnSpin.classList.add('active');
+      spinTimer = setInterval(() => setAngleIndex(angleIndex + 1), 250);
+    });
+
+    // Preload all sheets so switching styles is instant
+    document.querySelectorAll('.haircut-btn').forEach(b => findImage(b.dataset.cut));
+    setAngleIndex(0);
+    showCut(currentCut);
+  </script>
+</body>
+</html>
